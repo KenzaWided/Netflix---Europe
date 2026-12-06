@@ -1,0 +1,459 @@
+---
+title: "Projet"
+author: "celine_Kenza"
+date: '2026-03-16'
+output: html_document
+---
+```{r}
+## --- 0) Chemins ASCII stables ---
+dir.create("C:/R/libs", recursive = TRUE, showWarnings = FALSE)
+dir.create("C:/R/tmp",  recursive = TRUE, showWarnings = FALSE)
+dir.create("C:/R/work", recursive = TRUE, showWarnings = FALSE)  # dossier de travail propre
+
+## --- 1) Environnements (libs + tmp) pour la session ---
+Sys.setenv(
+  R_LIBS_USER = "C:/R/libs",
+  TMPDIR      = "C:/R/tmp",
+  TEMP        = "C:/R/tmp",
+  TMP         = "C:/R/tmp"
+)
+.libPaths("C:/R/libs")
+print(.libPaths())
+
+## --- 2) Locale : garder UTF-8 ; à la rigueur que le temps en FR ---
+# try(Sys.setlocale("LC_ALL", "French_France.1252"), silent = TRUE)  # <-- à éviter
+try(Sys.setlocale("LC_TIME", "French_France.utf8"), silent = TRUE)
+
+## --- 3) Dépôt CRAN + install helper ---
+options(repos = c(CRAN = "https://cran.rstudio.com"))
+
+install_if_missing <- function(pkgs, lib = "C:/R/libs") {
+  to_install <- setdiff(pkgs, rownames(installed.packages(lib.loc = lib)))
+  if (length(to_install)) install.packages(to_install, lib = lib)
+}
+
+
+## --- 4) Chargements (depuis la bonne librairie) ---
+library(FactoMineR, lib.loc = "C:/R/libs")
+library(factoextra, lib.loc = "C:/R/libs")
+library(dplyr,      lib.loc = "C:/R/libs")
+library(tidyverse,  lib.loc = "C:/R/libs")   # couvre readr, ggplot2, etc.
+library(questionr,  lib.loc = "C:/R/libs")
+
+## --- 5) Dossier de travail (attention à l'espace en fin : supprimé) ---
+dir.create("C:/Data_vis/data_vis/2025", recursive = TRUE, showWarnings = FALSE)
+setwd("C:/Data_vis/data_vis/archive/netflix_movies_detailed_up_to_2025.csv")
+getwd()
+```
+
+
+```{r}
+install.packages("dplyr")
+install.packages("ggplot2")
+install.packages("lubridate")
+install.packages("plotly")
+install.packages("scales")
+install.packages("tidyverse")
+install.packages("readxl")
+install.packages("sf")
+install.packages("readr")
+install.packages("stringr")
+install.packages("rnaturalearthdata")
+install.packages(RColorBrewer)
+library(dplyr)
+library(ggplot2)
+library(lubridate)
+library(plotly)
+library(scales)
+library(tidyverse)
+library(readxl)
+library(sf)
+library(readr)
+library(stringr)
+library(stringi)
+library(RColorBrewer)
+
+
+```
+
+```{r}
+library(ggplot2)
+library(tidyverse)
+
+setwd("C:/Data_vis/data_vis/archive")
+getwd()
+
+library(readr)
+
+
+
+# Charger le dataset
+netflix <- read.csv2("netflix_movies_detailed_up_to_2025.csv")
+
+
+
+
+# Liste des pays européens
+pays_europe <- c(
+  "France","Germany","Italy","Spain","United Kingdom","Portugal",
+  "Netherlands","Belgium","Switzerland","Austria","Denmark","Sweden",
+  "Norvège","Finland","Poland","Czech Republic","Hungary","Romania",
+  "Greece","Ireland","Luxembourg","Iceland","Croatia","Slovakia",
+  "Slovenia","Estonia","Latvia","Lithuania","Bulgaria"
+) 
+
+# Séparer les pays multiples et filtrer l'Europe
+netflix_europe <- netflix %>%
+  separate_rows(country, sep = ",") %>%     # sépare les pays multiples
+  mutate(country = str_trim(country)) %>%  # enlève les espaces
+  filter(country %in% pays_europe)
+
+# Aperçu
+head(netflix_europe)
+
+```
+```{r}
+netflix_europe %>%
+  count(country, sort = TRUE) %>%
+  ggplot(aes(x = reorder(country, n), y = n)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Nombre de productions Netflix par pays européen",
+    x = "Pays",
+    y = "Nombre de contenus"
+  )
+
+```
+```{r}
+library(dplyr)
+netflix_europe%>%
+  distinct(release_year)%>%
+  arrange(release_year)
+
+names(netflix_europe)
+```
+```{r}
+library(tidyverse)
+library(scales)
+
+# Comptage par pays
+top_pays <- netflix_europe %>%
+  count(country, sort = TRUE) %>%
+  mutate(part = n / sum(n)) %>%
+  slice_head(n = 12)
+
+ggplot(top_pays, aes(x = reorder(country, n), y = n, fill = n)) +
+  geom_col(width = 0.75, show.legend = FALSE) +
+  geom_text(
+    aes(label = paste0(n, "  (", percent(part, accuracy = 0.1), ")")),
+    hjust = -0.1,
+    size = 4
+  ) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  scale_fill_gradient(low = "#9ecae1", high = "#084594") +
+  labs(
+    title = "Les pays européens les plus présents dans le catalogue Netflix",
+    subtitle = "Nombre de contenus disponibles par pays de production",
+    x = NULL,
+    y = "Nombre de contenus",
+    caption = "Source : dataset Netflix filtré sur les pays européens"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    plot.subtitle = element_text(size = 12, color = "grey30"),
+    axis.text.y = element_text(face = "bold"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+
+```
+```{r}
+library(tidyverse)
+library(scales)
+library(forcats)
+
+pays_plot <- netflix_europe %>%
+  count(country, sort = TRUE) %>%
+  mutate(country = fct_lump_n(country, n = 10, w = n, other_level = "Autres pays")) %>%
+  count(country, wt = n, sort = TRUE) %>%
+  mutate(part = n / sum(n))
+
+ggplot(pays_plot, aes(x = reorder(country, n), y = n, fill = country == "Autres pays")) +
+  geom_col(width = 0.75, show.legend = FALSE) +
+  geom_text(
+    aes(label = paste0(n, " | ", percent(part, accuracy = 0.1))),
+    hjust = -0.1,
+    size = 4
+  ) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  scale_fill_manual(values = c("TRUE" = "grey75", "FALSE" = "#2b8cbe")) +
+  labs(
+    title = "Poids des principaux pays européens sur Netflix",
+    subtitle = "Top 10 des pays de production et regroupement des autres",
+    x = NULL,
+    y = "Nombre de contenus"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    axis.text.y = element_text(face = "bold"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+
+```
+
+```{r}
+top_countries <- netflix_europe %>%
+  count(country, sort = TRUE) %>%
+  slice_head(n = 10) %>%
+  pull(country)
+
+library(forcats)
+
+netflix_europe %>%
+  filter(release_year >= 2015) %>%
+  filter(country %in% top_countries) %>%
+  count(country, release_year) %>%
+  ggplot(aes(x = release_year, y = fct_reorder(country, n, sum), fill = n)) +
+  geom_tile(color = "white") +
+  scale_fill_gradientn(
+  colours = c("#f7fbff", "#c6dbef", "#6baed6", "#2171b5", "#08306b")
+    ) +
+  labs(
+    title = "Evolution des productions Netflix en Europe",
+    subtitle = "Heatmap des 10 principaux pays européens",
+    x = "Année",
+    y = "Pays",
+    fill = "Nombre"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    axis.text.y = element_text(face = "bold"),
+    panel.grid = element_blank()
+  )
+
+```
+
+
+
+
+
+```{r}
+library(sf)
+library(rnaturalearth)
+library(rnaturalearthdata)
+library(ggrepel)
+
+library(sf)
+library(rnaturalearth)
+library(rnaturalearthdata)
+library(ggrepel)
+library(ggplot2)
+library(dplyr)
+
+# 🔧 Fix encodage
+Sys.setlocale("LC_ALL", "C")
+
+# 🌍 Carte Europe
+europe_map <- ne_countries(scale = "medium", continent = "Europe", returnclass = "sf")
+
+# 📍 Centroids
+centroids <- st_centroid(europe_map)
+
+ggplot() +
+
+  geom_sf(data = europe_map, fill = "#f7f7f7", color = "white") +
+
+  geom_sf(
+    data = centroids,
+    aes(size = 1, color = 1),
+    alpha = 0.7
+  ) +
+
+  geom_text_repel(
+    data = centroids %>%
+      mutate(
+        x = st_coordinates(geometry)[,1],
+        y = st_coordinates(geometry)[,2]
+      ),
+    aes(x = x, y = y, label = name),
+    size = 3
+  ) +
+
+  scale_color_viridis_c(option = "plasma") +
+
+  theme_minimal()
+
+```
+```{r}
+# ===============================
+# 📦 LIBRARIES
+# ===============================
+library(tidyverse)
+library(sf)
+library(rnaturalearth)
+library(rnaturalearthdata)
+library(plotly)
+
+# ===============================
+# 📂 CHARGER LES DONNÉES
+# ===============================
+setwd("C:/Data_vis/data_vis/archive")
+
+netflix <- read.csv2("netflix_movies_detailed_up_to_2025.csv")
+
+# ===============================
+# 🌍 FILTRER L’EUROPE
+# ===============================
+pays_europe <- c(
+  "France","Germany","Italy","Spain","United Kingdom","Portugal",
+  "Netherlands","Belgium","Switzerland","Austria","Denmark","Sweden",
+  "Norway","Finland","Poland","Czech Republic","Hungary","Romania",
+  "Greece","Ireland","Luxembourg","Iceland","Croatia","Slovakia",
+  "Slovenia","Estonia","Latvia","Lithuania","Bulgaria"
+)
+
+netflix_europe <- netflix %>%
+  separate_rows(country, sep = ",") %>%
+  mutate(country = str_trim(country)) %>%
+  filter(country %in% pays_europe)
+
+# ===============================
+# 📊 AGRÉGATION
+# ===============================
+netflix_map_data <- netflix_europe %>%
+  filter(release_year >= 2015) %>%
+  group_by(country) %>%
+  summarise(
+    nb_contenus = n(),
+    note_moyenne = mean(vote_average, na.rm = TRUE)
+  )
+
+# ===============================
+# 🌍 CARTE EUROPE
+# ===============================
+europe_map <- ne_countries(
+  scale = "medium",
+  continent = "Europe",
+  returnclass = "sf"
+)
+
+# ===============================
+# 🔄 CORRECTION NOMS PAYS
+# ===============================
+netflix_map_data <- netflix_map_data %>%
+  mutate(country = case_when(
+    country == "Czech Republic" ~ "Czechia",
+    TRUE ~ country
+  ))
+
+# ===============================
+# 🔗 FUSION DONNÉES + CARTE
+# ===============================
+map_data <- europe_map %>%
+  left_join(netflix_map_data, by = c("name" = "country"))
+
+# ===============================
+# 🎨 CARTE GGPlot
+# ===============================
+p <- ggplot(map_data) +
+  
+  geom_sf(aes(fill = nb_contenus), color = "white") +
+  
+  scale_fill_viridis_c(
+    option = "plasma",
+    na.value = "#eeeeee"
+  ) +
+  
+  labs(
+    title = "Productions Netflix en Europe",
+    subtitle = "Nombre de contenus par pays (depuis 2015)",
+    fill = "Nb contenus"
+  ) +
+  
+  theme_minimal() +
+  
+  theme(
+    plot.title = element_text(size = 18, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5),
+    panel.grid = element_blank()
+  )
+
+# ===============================
+# 🔥 INTERACTIF
+# ===============================
+ggplotly(p, tooltip = c("name", "nb_contenus"))
+```
+
+```{r}
+netflix_europe %>%
+  filter(!is.na(vote_average)) %>%
+  ggplot(aes(x = vote_average)) +
+  geom_histogram(
+    bins = 20,
+    fill = "#2b8cbe",
+    color = "white",
+    alpha = 0.9
+  ) +
+  labs(
+    title = "Distribution des notes des contenus Netflix en Europe",
+    subtitle = "Répartition des scores moyens (vote_average)",
+    x = "Note moyenne",
+    y = "Nombre de contenus"
+  ) +
+  theme_minimal()
+
+```
+
+
+
+```{r}
+netflix %>%
+  count(type) %>%
+  ggplot(aes(x = type, y = n, fill = type)) +
+  geom_col() +
+  labs(
+    title = "Répartition des contenus Netflix",
+    x = "Type",
+    y = "Nombre"
+  ) +
+  theme_minimal()
+```
+
+
+
+
+
+
+
+
+```{r}
+library(readr)
+
+data <- read_csv("netflix_titles.csv")
+write.csv2(data, "netflix_clean.csv", row.names = FALSE)
+
+data2 <-read_csv("netflix_tv_shows_detailed_up_to_2025.csv")
+write.csv2(data2,"netflix_tv_shows_detailed_up_to_2025.csv",row.names = FALSE)
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
